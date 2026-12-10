@@ -1,3 +1,11 @@
+/**
+ * 文件说明: src/pages/publications.tsx
+ * 用途: RATE@UM 课题组官网「Our Papers (/publications)」列表页面，读取 Notion Publications 数据源并按年份渲染论文卡片。
+ * 变更记录:
+ * - 原版: 按年份倒序分组展示全部论文卡片。
+ * - 2026-12-10: 在每个年份分组内部进一步拆分为 Journal 与 Conference 子小节（先 Journal 后 Conference，其余类型归入 Other 兜底），同类型内仍按 Order 升序与标题排序。
+ */
+
 import React, { useEffect, useRef, useState } from 'react';
 import Header from '@/components/Header';
 import Footer from '@/components/Footer';
@@ -5,7 +13,10 @@ import Seo from '@/components/Seo';
 import { itemListJsonLd } from '@/lib/site';
 import { papers } from '@/data/papers';
 import {
+    classifyPublicationType,
+    comparePublications,
     getPublications,
+    PublicationCategory,
     PublicationItem,
 } from '@/lib/notion-publications';
 import { ArrowUpRight } from 'lucide-react';
@@ -45,6 +56,39 @@ function PublicationCover({ src, alt }: { src: string; alt: string }) {
 
 interface PublicationsPageProps {
     publications: PublicationItem[];
+}
+
+interface PublicationSubgroup {
+    key: PublicationCategory;
+    label: string;
+    items: PublicationItem[];
+}
+
+const SUBGROUP_ORDER: ReadonlyArray<{
+    key: PublicationCategory;
+    label: string;
+}> = [
+    { key: 'journal', label: 'Journal' },
+    { key: 'conference', label: 'Conference' },
+    { key: 'other', label: 'Other' },
+];
+
+function groupYearByType(yearPapers: PublicationItem[]): PublicationSubgroup[] {
+    const buckets: Record<PublicationCategory, PublicationItem[]> = {
+        journal: [],
+        conference: [],
+        other: [],
+    };
+
+    [...yearPapers].sort(comparePublications).forEach((paper) => {
+        buckets[classifyPublicationType(paper.type)].push(paper);
+    });
+
+    return SUBGROUP_ORDER.map(({ key, label }) => ({
+        key,
+        label,
+        items: buckets[key],
+    })).filter((sub) => sub.items.length > 0);
 }
 
 const PublicationsPage: React.FC<PublicationsPageProps> = ({ publications }) => {
@@ -105,100 +149,126 @@ const PublicationsPage: React.FC<PublicationsPageProps> = ({ publications }) => 
                     )}
 
                     <div className="space-y-10">
-                        {years.map((year) => (
-                            <div key={year}>
-                                <div className="mb-4 flex items-center gap-3">
-                                    <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white whitespace-nowrap">
-                                        {year}
-                                    </h2>
-                                    <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700/70" />
-                                    <span className="text-xs font-medium tabular-nums text-slate-400 dark:text-slate-500">
-                                        {groups.get(year)!.length}
-                                    </span>
-                                </div>
+                        {years.map((year) => {
+                            const yearPapers = groups.get(year)!;
+                            const subgroups = groupYearByType(yearPapers);
+                            const hasKnownType = subgroups.some(
+                                (sub) => sub.key !== 'other'
+                            );
 
-                                <div className="space-y-5">
-                                    {groups.get(year)!.map((paper) => (
-                                        <article
-                                            key={paper.id}
-                                            className="card-enter overflow-hidden rounded-xl shadow-md bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
-                                        >
-                                            <div className="flex flex-col sm:flex-row">
-                                                {paper.coverImage && (
-                                                    <PublicationCover
-                                                        src={paper.coverImage}
-                                                        alt={paper.title}
-                                                    />
+                            return (
+                                <div key={year}>
+                                    <div className="mb-4 flex items-center gap-3">
+                                        <h2 className="text-xl font-bold tracking-tight text-gray-900 dark:text-white whitespace-nowrap">
+                                            {year}
+                                        </h2>
+                                        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700/70" />
+                                        <span className="text-xs font-medium tabular-nums text-slate-400 dark:text-slate-500">
+                                            {yearPapers.length}
+                                        </span>
+                                    </div>
+
+                                    <div className="space-y-7">
+                                        {subgroups.map((sub) => (
+                                            <div key={sub.key}>
+                                                {hasKnownType && (
+                                                    <div className="mb-3 flex items-center gap-2.5">
+                                                        <span className="h-1.5 w-1.5 rounded-full bg-teal-600/75 dark:bg-teal-400/75" />
+                                                        <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                                                            {sub.label}
+                                                        </h3>
+                                                        <span className="text-xs font-medium tabular-nums text-slate-400 dark:text-slate-500">
+                                                            ({sub.items.length})
+                                                        </span>
+                                                    </div>
                                                 )}
 
-                                                <div className="flex flex-1 flex-col p-5 sm:p-6">
-                                                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                                                        {paper.venue && (
-                                                            <span className="italic text-slate-500 dark:text-slate-400">
-                                                                {paper.venue}
-                                                            </span>
-                                                        )}
-                                                        {paper.type && (
-                                                            <span className="rounded-full border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[0.68rem] uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-                                                                {paper.type}
-                                                            </span>
-                                                        )}
-                                                        {paper.featured && (
-                                                            <span className="rounded-full border border-teal-600/25 dark:border-teal-400/25 bg-teal-50 dark:bg-teal-500/10 px-2 py-0.5 text-[0.68rem] font-medium uppercase tracking-[0.12em] text-teal-700 dark:text-teal-300">
-                                                                Selected
-                                                            </span>
-                                                        )}
-                                                    </div>
+                                                <div className="space-y-5">
+                                                    {sub.items.map((paper) => (
+                                                        <article
+                                                            key={paper.id}
+                                                            className="card-enter overflow-hidden rounded-xl shadow-md bg-white text-gray-900 dark:bg-gray-800 dark:text-white"
+                                                        >
+                                                            <div className="flex flex-col sm:flex-row">
+                                                                {paper.coverImage && (
+                                                                    <PublicationCover
+                                                                        src={paper.coverImage}
+                                                                        alt={paper.title}
+                                                                    />
+                                                                )}
 
-                                                    <h3 className="mt-2 text-lg font-semibold leading-snug">
-                                                        {paper.title}
-                                                    </h3>
+                                                                <div className="flex flex-1 flex-col p-5 sm:p-6">
+                                                                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                                        {paper.venue && (
+                                                                            <span className="italic text-slate-500 dark:text-slate-400">
+                                                                                {paper.venue}
+                                                                            </span>
+                                                                        )}
+                                                                        {paper.type && (
+                                                                            <span className="rounded-full border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[0.68rem] uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                                                                                {paper.type}
+                                                                            </span>
+                                                                        )}
+                                                                        {paper.featured && (
+                                                                            <span className="rounded-full border border-teal-600/25 dark:border-teal-400/25 bg-teal-50 dark:bg-teal-500/10 px-2 py-0.5 text-[0.68rem] font-medium uppercase tracking-[0.12em] text-teal-700 dark:text-teal-300">
+                                                                                Selected
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
 
-                                                    {paper.authors && (
-                                                        <p className="mt-2 text-sm text-slate-600 dark:text-gray-300">
-                                                            {paper.authors}
-                                                        </p>
-                                                    )}
+                                                                    <h4 className="mt-2 text-lg font-semibold leading-snug">
+                                                                        {paper.title}
+                                                                    </h4>
 
-                                                    {paper.abstract && (
-                                                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                                                            {paper.abstract}
-                                                        </p>
-                                                    )}
+                                                                    {paper.authors && (
+                                                                        <p className="mt-2 text-sm text-slate-600 dark:text-gray-300">
+                                                                            {paper.authors}
+                                                                        </p>
+                                                                    )}
 
-                                                    {(paper.link || paper.github) && (
-                                                        <div className="mt-auto flex flex-wrap items-center gap-4 pt-4 text-sm">
-                                                            {paper.link && (
-                                                                <a
-                                                                    href={paper.link}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300 hover:text-teal-800 dark:hover:text-teal-200 transition-colors"
-                                                                >
-                                                                    Read Paper
-                                                                    <ArrowUpRight size={14} />
-                                                                </a>
-                                                            )}
-                                                            {paper.github && (
-                                                                <a
-                                                                    href={paper.github}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300 hover:text-teal-800 dark:hover:text-teal-200 transition-colors"
-                                                                >
-                                                                    Code
-                                                                    <ArrowUpRight size={14} />
-                                                                </a>
-                                                            )}
-                                                        </div>
-                                                    )}
+                                                                    {paper.abstract && (
+                                                                        <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                                                                            {paper.abstract}
+                                                                        </p>
+                                                                    )}
+
+                                                                    {(paper.link || paper.github) && (
+                                                                        <div className="mt-auto flex flex-wrap items-center gap-4 pt-4 text-sm">
+                                                                            {paper.link && (
+                                                                                <a
+                                                                                    href={paper.link}
+                                                                                    target="_blank"
+                                                                                    rel="noopener noreferrer"
+                                                                                    className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300 hover:text-teal-800 dark:hover:text-teal-200 transition-colors"
+                                                                                >
+                                                                                    Read Paper
+                                                                                    <ArrowUpRight size={14} />
+                                                                                </a>
+                                                                            )}
+                                                                            {paper.github && (
+                                                                                <a
+                                                                                    href={paper.github}
+                                                                                    target="_blank"
+                                                                                    rel="noopener noreferrer"
+                                                                                    className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-300 hover:text-teal-800 dark:hover:text-teal-200 transition-colors"
+                                                                                >
+                                                                                    Code
+                                                                                    <ArrowUpRight size={14} />
+                                                                                </a>
+                                                                            )}
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            </div>
+                                                        </article>
+                                                    ))}
                                                 </div>
                                             </div>
-                                        </article>
-                                    ))}
+                                        ))}
+                                    </div>
                                 </div>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
                 </section>
             </main>
