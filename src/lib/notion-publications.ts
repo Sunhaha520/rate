@@ -1,3 +1,11 @@
+/**
+ * 文件说明: src/lib/notion-publications.ts
+ * 用途: 从 Notion 的 Publications 数据源拉取并缓存已发布论文列表，供 /publications 与 /supervisor 页面共用。
+ * 变更记录:
+ * - 原版: 拉取已发布论文，按 Year 倒序、Order 升序、Title 升序排列。
+ * - 2026-12-10: 新增论文类型归类与排序权重（Journal 优先于 Conference，其余归为 Other），确保同一年内先 Journal 后 Conference。
+ */
+
 import {
     findProperty,
     getDataSourceId,
@@ -27,6 +35,46 @@ export interface PublicationItem {
     abstract: string;
     featured: boolean;
     order: number;
+}
+
+export type PublicationCategory = 'journal' | 'conference' | 'other';
+
+export function classifyPublicationType(type: string): PublicationCategory {
+    const normalized = type.trim().toLowerCase();
+    if (!normalized) return 'other';
+    if (normalized.includes('journal') || normalized.includes('期刊')) {
+        return 'journal';
+    }
+    if (
+        normalized.includes('conference') ||
+        normalized.includes('proceeding') ||
+        normalized.includes('symposium') ||
+        normalized.includes('workshop') ||
+        normalized.includes('会议')
+    ) {
+        return 'conference';
+    }
+    return 'other';
+}
+
+export function getPublicationTypeRank(type: string): number {
+    const category = classifyPublicationType(type);
+    if (category === 'journal') return 0;
+    if (category === 'conference') return 1;
+    return 2;
+}
+
+export function comparePublications(
+    a: PublicationItem,
+    b: PublicationItem
+): number {
+    const yearDiff = Number(b.year) - Number(a.year);
+    if (Number.isFinite(yearDiff) && yearDiff !== 0) return yearDiff;
+    const typeDiff =
+        getPublicationTypeRank(a.type) - getPublicationTypeRank(b.type);
+    if (typeDiff !== 0) return typeDiff;
+    if (a.order !== b.order) return a.order - b.order;
+    return a.title.localeCompare(b.title);
 }
 
 const PUBLICATIONS_CACHE = createKeyedCache<PublicationItem[]>(CONTENT_CACHE_TTL);
@@ -126,12 +174,7 @@ async function fetchPublications(): Promise<PublicationItem[]> {
         })
         .filter((item) => item.title.trim() !== '');
 
-    return items.sort((a, b) => {
-        const yearDiff = Number(b.year) - Number(a.year);
-        if (Number.isFinite(yearDiff) && yearDiff !== 0) return yearDiff;
-        if (a.order !== b.order) return a.order - b.order;
-        return a.title.localeCompare(b.title);
-    });
+    return items.sort(comparePublications);
 }
 
 export function getPublications(): Promise<PublicationItem[]> {
